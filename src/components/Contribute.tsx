@@ -13,6 +13,7 @@ import {
   type ContributionEvent,
   type ContributionResult,
 } from "@immediately-run/sdk";
+import { openExternalLink } from "../lib/externalLink";
 import { recoveryPlan, type RecoveryPlan } from "../lib/recovery";
 import { BRANCH_NAME_PLACEHOLDER, saveOptions } from "../lib/saveOptions";
 import { commitLanded } from "../lib/transcriptSpend";
@@ -107,6 +108,15 @@ export default function Contribute() {
   const directHidden = openPR !== null || nonBranchTarget || noPush;
   // A hidden radio can't stay checked (same render-time adjustment as above).
   if (directHidden && mode === "direct") setMode("pr");
+
+  // A refused outward link (the install, pull request and commit anchors) renders
+  // here, beside the current phase and never instead of it: an error phase would
+  // unmount the link and the retry the user needs.
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const commitUrl =
+    phase.kind === "done" && vcs.target
+      ? `https://github.com/${vcs.target.namespace}/${vcs.target.repository}/commit/${phase.result.commitSha}`
+      : null;
 
   const busy = phase.kind === "running";
   const nothingToSave = dirtyPaths.length === 0;
@@ -431,6 +441,10 @@ export default function Contribute() {
             href={phase.installUrl}
             target="_blank"
             rel="noreferrer"
+            onClick={(ev) => {
+              setLinkError(null);
+              openExternalLink(phase.installUrl, ev, setLinkError);
+            }}
           >
             Install…
           </a>{" "}
@@ -452,6 +466,11 @@ export default function Contribute() {
                 href={phase.result.prUrl}
                 target="_blank"
                 rel="noreferrer"
+                onClick={(ev) => {
+                  setLinkError(null);
+                  if (phase.result.prUrl)
+                    openExternalLink(phase.result.prUrl, ev, setLinkError);
+                }}
               >
                 #{phase.result.prNumber}
               </a>
@@ -459,12 +478,16 @@ export default function Contribute() {
           ) : (
             <p>
               Committed{" "}
-              {vcs.target ? (
+              {commitUrl ? (
                 <a
                   className="ct-link"
-                  href={`https://github.com/${vcs.target.namespace}/${vcs.target.repository}/commit/${phase.result.commitSha}`}
+                  href={commitUrl}
                   target="_blank"
                   rel="noreferrer"
+                  onClick={(ev) => {
+                    setLinkError(null);
+                    openExternalLink(commitUrl, ev, setLinkError);
+                  }}
                 >
                   {phase.result.commitSha.slice(0, 7)}
                 </a>
@@ -490,6 +513,11 @@ export default function Contribute() {
                 setForceUpdate={setForceUpdate}
               />
             )}
+        </div>
+      )}
+      {linkError && (
+        <div className="ct-status ct-error" role="alert">
+          {linkError}
         </div>
       )}
     </div>
