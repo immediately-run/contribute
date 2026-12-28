@@ -793,4 +793,20 @@ describe("outward links go through the host (IR-385)", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("refused");
     expect(screen.getByRole("link", { name: label })).toBeTruthy();
   });
+
+  it("the next save clears a refusal", async () => {
+    sdk.__setVcs({ target });
+    sdk.__setEvents([
+      { stage: "install-required", installUrl: "https://github.com/apps/a/installations/new", targetOwner: "x", targetRepo: "y" },
+    ]);
+    sdk.openExternal.mockRejectedValue(Object.assign(new Error("refused"), { code: "unknown" }));
+    render(<Contribute />);
+    save();
+    fireEvent.click(await screen.findByRole("link", { name: "Install…" }));
+    await screen.findByRole("alert");
+    sdk.__setEvents([{ stage: "done", commitSha: sha }]);
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    await screen.findByRole("link", { name: sha.slice(0, 7) });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

@@ -173,6 +173,7 @@ export default function Contribute() {
       });
       if (!opts.ok) return;
       setPhase({ kind: "running", stage: "starting" });
+      setLinkError(null);
       // The done event carries neither mode nor branchName (the wire shape),
       // so the success copy keys on facts captured HERE: the openPR at run
       // start (an update, not a fresh open) and the commit-pushed ref.
