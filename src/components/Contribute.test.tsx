@@ -36,6 +36,7 @@ vi.mock("@immediately-run/sdk", () => {
       vcs = next;
     },
     contribute,
+    openExternal: vi.fn(async () => undefined),
     useEditorContext: () => ({ dirtyPaths: dirty }),
     useVcsState: () => vcs,
   };
@@ -48,11 +49,13 @@ const sdk = (await import("@immediately-run/sdk")) as unknown as {
   __setEvents: (events: Record<string, unknown>[]) => void;
   __setVcs: (next: Record<string, unknown>) => void;
   contribute: ReturnType<typeof vi.fn>;
+  openExternal: ReturnType<typeof vi.fn>;
 };
 
 afterEach(() => {
   cleanup();
   sdk.contribute.mockClear();
+  sdk.openExternal.mockReset().mockResolvedValue(undefined);
   sdk.__setDirty(["src/a.ts"]);
   sdk.__setEvents([{ stage: "done", commitSha: "c".repeat(40) }]);
   sdk.__setVcs({});
@@ -755,5 +758,55 @@ describe("Contribute — the transcript request checkbox (R3-659)", () => {
     fireEvent.click(screen.getByRole("button", { name: /^commit$/i }));
     await screen.findByText(/Committed/);
     expect(sentParams(0)).not.toHaveProperty("transcriptRequested");
+  });
+});
+
+describe("outward links go through the host (IR-385)", () => {
+  const sha = "c".repeat(40);
+  const save = () => fireEvent.click(screen.getByRole("button", { name: /open pull request|^commit$/i }));
+  const target = { namespace: "x", repository: "y", ref: "main" };
+
+  it.each([
+    [
+      "the install link",
+      [{ stage: "install-required", installUrl: "https://github.com/apps/a/installations/new", targetOwner: "x", targetRepo: "y" }],
+      "Install…",
+      "https://github.com/apps/a/installations/new",
+    ],
+    [
+      "the pull request link",
+      [{ stage: "done", commitSha: sha, prUrl: "https://github.com/x/y/pull/42", prNumber: 42 }],
+      "#42",
+      "https://github.com/x/y/pull/42",
+    ],
+    ["the commit link", [{ stage: "done", commitSha: sha }], sha.slice(0, 7), `https://github.com/x/y/commit/${sha}`],
+  ])("%s asks the host, and a refusal shows beside it", async (_name, events, label, href) => {
+    sdk.__setVcs({ target });
+    sdk.__setEvents(events);
+    sdk.openExternal.mockRejectedValue(Object.assign(new Error("refused"), { code: "unknown" }));
+    render(<Contribute />);
+    save();
+    const link = await screen.findByRole("link", { name: label });
+    expect(link.getAttribute("href")).toBe(href);
+    expect(fireEvent.click(link)).toBe(false); // the anchor itself does not navigate
+    expect(sdk.openExternal).toHaveBeenCalledWith(href);
+    expect((await screen.findByRole("alert")).textContent).toBe("refused");
+    expect(screen.getByRole("link", { name: label })).toBeTruthy();
+  });
+
+  it("the next save clears a refusal", async () => {
+    sdk.__setVcs({ target });
+    sdk.__setEvents([
+      { stage: "install-required", installUrl: "https://github.com/apps/a/installations/new", targetOwner: "x", targetRepo: "y" },
+    ]);
+    sdk.openExternal.mockRejectedValue(Object.assign(new Error("refused"), { code: "unknown" }));
+    render(<Contribute />);
+    save();
+    fireEvent.click(await screen.findByRole("link", { name: "Install…" }));
+    await screen.findByRole("alert");
+    sdk.__setEvents([{ stage: "done", commitSha: sha }]);
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    await screen.findByRole("link", { name: sha.slice(0, 7) });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
